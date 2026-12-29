@@ -1,0 +1,7 @@
+[tasks.ci]
+description = "Run aws-agents-for-devsecops CI checks"
+depends = ["test:packaging"]
+
+[tasks."test:packaging"]
+description = "Run the Security Agent workspace packaging tests"
+run = "python3 -m unittest discover -s tests -v"

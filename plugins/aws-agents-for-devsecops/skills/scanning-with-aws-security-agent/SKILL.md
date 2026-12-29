@@ -76,21 +76,37 @@ These are derived rather than stored in config so they can never drift out of sy
 For scanning only changed code, use the `diff-scanning-with-aws-security-agent` skill instead. For threat modeling specs, use `threat-modeling-with-aws-security-agent`.
 
 1. Run pre-scan checks above.
-2. **Zip the workspace.** Exclude common build/cache directories. Honor `.gitignore`. Bail if zip > 2 GB.
+2. **Zip the workspace.** Exclude common build/cache directories. Honor `.gitignore` (root and nested) and skip symlinks, so no file from outside the workspace is packaged. Needs `git` and `zip`. Bail if zip > 2 GB.
 
    ```bash
    cd <absolute-workspace-path>
-   zip -r /tmp/source.zip . \
-     -x ".git/*" \
-     -x ".security-agent/*" \
-     -x "node_modules/*" \
-     -x "__pycache__/*" \
-     -x ".venv/*" -x "venv/*" \
-     -x "dist/*" -x "build/*" -x "target/*" \
-     -x ".mypy_cache/*" -x ".pytest_cache/*" -x ".tox/*" \
-     -x ".next/*" -x "cdk.out/*" \
-     -x ".DS_Store" -x "Thumbs.db" \
-     -x "*.pyc" -x "*.pyo"
+   rm -f /tmp/source.zip
+   command -v git >/dev/null || { echo "git is required to apply .gitignore rules"; exit 1; }
+   # List tracked files plus untracked files no .gitignore rule ignores.
+   # Outside a git repository, a throwaway git directory applies the same rules.
+   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+     git ls-files -z --cached --others --exclude-standard
+   else
+     PKG_GIT_DIR=$(mktemp -d) && git init -q "$PKG_GIT_DIR" &&
+       git --git-dir="$PKG_GIT_DIR/.git" --work-tree=. ls-files -z --others --exclude-standard
+     rm -rf "$PKG_GIT_DIR"
+   fi |
+   while IFS= read -r -d '' f; do
+     # Regular files only: no symlink, no path under a symlinked directory, and no
+     # control character in the name (zip -@ would read such a name as another path).
+     case "$f" in *[[:cntrl:]]*) continue ;; esac
+     [ -f "$f" ] && [ ! -L "$f" ] || continue
+     d=$f; linked=0
+     while [ "${d%/*}" != "$d" ]; do d=${d%/*}; [ -L "$d" ] && { linked=1; break; }; done
+     [ "$linked" = 0 ] || continue
+     case "$f" in
+       .git/*|.security-agent/*|node_modules/*|__pycache__/*|.venv/*|venv/*) continue ;;
+       dist/*|build/*|target/*|.mypy_cache/*|.pytest_cache/*|.tox/*) continue ;;
+       .next/*|cdk.out/*|.DS_Store|Thumbs.db|*.pyc|*.pyo) continue ;;
+     esac
+     printf '%s\n' "$f"
+   done |
+   zip -q -nw /tmp/source.zip -@
    ZIP_BYTES=$(stat -f%z /tmp/source.zip 2>/dev/null || stat -c%s /tmp/source.zip)
    if [ "$ZIP_BYTES" -gt 2147483648 ]; then echo "Zip too large (>2GB)"; exit 1; fi
    ```

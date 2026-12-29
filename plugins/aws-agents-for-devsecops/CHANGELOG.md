@@ -2,6 +2,18 @@
 
 Changes to the `aws-agents-for-devsecops` plugin that can change how it behaves for a user. Read this when a skill or command stops working as it used to.
 
+## 2.1.1
+
+### Scan packaging honors `.gitignore` and skips symlinks
+
+- `scanning-with-aws-security-agent`, `diff-scanning-with-aws-security-agent` and `threat-modeling-with-aws-security-agent` now package the workspace the way the Security Agent MCP server does. Files ignored by any `.gitignore` (root or nested) or your global excludes file are left out of `source.zip`, also when the workspace is not a git repository. In a git repository, `.git/info/exclude` applies too.
+- Files with a control character in their name are skipped.
+- Files inside git submodules and nested git repositories are no longer packaged. Scan the submodule's own directory to include it.
+- Symlinks are skipped, and so is any file under a symlinked directory. A link is never followed, so no file from outside the workspace is packaged.
+- The packaging step removes an earlier `/tmp/source.zip` before it writes a new one.
+- The step now needs `git` as well as `zip`, and stops with a message when `git` is missing.
+- All three skills use the same exclusion list; diff scan and threat modeling now also skip `Thumbs.db` and `*.pyo`.
+
 ## 2.1.0
 
 ### Upgrade path from 1.x and 2.0.0
